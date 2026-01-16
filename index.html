@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHOTE 3D - Ultimate Target Practice</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Inter', sans-serif; }
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 20px;
+            height: 20px;
+            border: 2px solid rgba(255, 255, 255, 0.7);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+        }
+        #crosshair::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 4px;
+            height: 4px;
+            background: #ff4d4d;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+        }
+        #hit-marker {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(255, 0, 0, 0.8);
+            border-radius: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            pointer-events: none;
+            z-index: 11;
+            transition: transform 0.1s ease-out, opacity 0.1s ease-out;
+            opacity: 0;
+        }
+        #hit-marker.active {
+            transform: translate(-50%, -50%) scale(1.2);
+            opacity: 1;
+        }
+        @keyframes hud-pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); color: #fff; }
+            100% { transform: scale(1); }
+        }
+        .animate-pop { animation: hud-pop 0.2s ease-out; }
+        canvas { display: block; }
+        .hud-shadow {
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        #instructions {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="instructions" class="fixed inset-0 flex flex-col items-center justify-center text-white z-50 transition-opacity duration-500">
+        <h1 class="text-6xl font-black mb-4 tracking-tighter text-red-600">SHOTE D9 3D</h1>
+        <p class="text-xl mb-12 opacity-80">7WI LIH MO</p>
+        
+        <div class="flex gap-6 mb-12">
+            <button id="easy-btn" class="group relative px-8 py-4 bg-green-600/20 border-2 border-green-500 hover:bg-green-500 rounded-xl transition-all transform hover:scale-105 pointer-events-auto cursor-pointer">
+                <span class="block text-2xl font-black tracking-widest">SAHL</span>
+                <span class="text-xs opacity-70 uppercase">Training Mode</span>
+            </button>
+            <button id="diff-btn" class="group relative px-8 py-4 bg-red-600/20 border-2 border-red-500 hover:bg-red-500 rounded-xl transition-all transform hover:scale-105 pointer-events-auto cursor-pointer">
+                <span class="block text-2xl font-black tracking-widest">S3IB</span>
+                <span class="text-xs opacity-70 uppercase">Overdrive Mode</span>
+            </button>
+        </div>
+
+        <div class="bg-white/5 p-4 rounded-lg border border-white/10 max-w-sm text-center">
+            <p class="text-xs opacity-70 uppercase tracking-tighter mb-2">Controls</p>
+            <p class="text-sm font-mono opacity-90">W, A, S, D - Move | MOUSE - Aim | LEFT CLICK - Shoot</p>
+        </div>
+    </div>
+
+    <div id="hud" class="fixed top-0 left-0 w-full p-6 flex justify-between items-start pointer-events-none z-20 text-white hud-shadow">
+        <div class="flex flex-col gap-1">
+            <div class="flex items-center gap-4">
+                <div class="text-4xl font-black italic">SCORE: <span id="score">0</span></div>
+                <div class="text-3xl font-black text-white bg-white/10 px-3 py-1 rounded border border-white/20">STAGE: <span id="stage">1</span></div>
+            </div>
+            <div class="flex gap-4">
+                <div class="text-2xl font-bold text-red-500">DEEM: <span id="health">100</span>%</div>
+                <div class="text-2xl font-bold text-blue-400">DEFA3: <span id="defense">50</span>%</div>
+            </div>
+            <div class="text-sm opacity-70 uppercase tracking-tighter">Status: <span id="difficulty-status" class="font-bold">Active</span></div>
+        </div>
+        <div class="text-right">
+            <div class="text-2xl font-bold text-yellow-400">DOW: <span id="lumens">100</span></div>
+            <div class="text-2xl font-bold text-cyan-400">GAMMA: <span id="gamma">0</span>%</div>
+            <div class="text-2xl font-bold">LWA9T: <span id="timer">60</span>s</div>
+            <div class="text-sm opacity-70">REMAINING</div>
+        </div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="hit-marker"></div>
+
+    <div id="game-over" class="hidden fixed inset-0 flex flex-col items-center justify-center text-white z-50 bg-black/90">
+        <h2 class="text-5xl font-black mb-2 text-red-600">KHSERTY AZAML</h2>
+        <p class="text-2xl mb-2">SHEHAL JIBTY : <span id="final-score" class="text-white">0</span></p>
+        <p class="text-xl mb-8 opacity-70 italic">Reached Stage <span id="final-stage">1</span></p>
+        <button id="restart-btn" class="px-8 py-3 bg-red-600 hover:bg-red-700 font-bold rounded-full transition-all transform hover:scale-105">L3AB 3AWTANI al 9wad </button>
+    </div>
+
+    <div id="stage-clear" class="pointer-events-none fixed inset-0 flex items-center justify-center text-white z-40 opacity-0 transition-opacity duration-300">
+        <div class="text-center">
+            <h2 class="text-7xl font-black tracking-widest text-yellow-500 italic">STAGE CLEAR</h2>
+            <p class="text-2xl uppercase tracking-tighter opacity-80">Ramping Up Intensity...</p>
+        </div>
+    </div>
+
+    <!-- Three.js and OrbitControls/PointerLockControls via CDN -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // --- Game Variables ---
+        let scene, camera, renderer, controls;
+        let score = 0;
+        let timeLeft = 60;
+        let gamma = 0;
+        let health = 100;
+        let defense = 50;
+        let currentStage = 1;
+        let stageKills = 0;
+        const KILLS_PER_STAGE = 10;
+        let isGammaBoost = false;
+        let gammaBoostTimer = 0;
+        let isGameRunning = false;
+        let difficulty = 'easy'; // default
+        let droidSpeedMult = 1;
+        let targets = [];
+        let raycaster = new THREE.Raycaster();
+        let mouse = new THREE.Vector2();
+        let weapon;
+        let recoilAmount = 0;
+        let ambientLight, directionalLight, gridHelper;
+        let ceilingLights = [];
+        let baseLumens = 100;
+
+        // Pro Animation Variables
+        let cameraShake = new THREE.Vector3();
+        let targetShake = 0;
+        let weaponTargetPos = new THREE.Vector3(0.3, -0.3, -0.5);
+        let weaponCurrentPos = new THREE.Vector3(0.3, -0.3, -0.5);
+        let targetAmbient = 0.6;
+        let targetDirectional = 1.2;
+
+        // Movement variables
+        let moveForward = false;
+        let moveBackward = false;
+        let moveLeft = false;
+        let moveRight = false;
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+        let prevTime = performance.now();
+
+        const hudScore = document.getElementById('score');
+        const hudHealth = document.getElementById('health');
+        const hudDefense = document.getElementById('defense');
+        const hudTimer = document.getElementById('timer');
+        const hudDiff = document.getElementById('difficulty-status');
+        const instructions = document.getElementById('instructions');
+        const gameOverScreen = document.getElementById('game-over');
+        const finalScoreText = document.getElementById('final-score');
+        const restartBtn = document.getElementById('restart-btn');
+
+        // --- Initialization ---
+        function setDifficulty(mode) {
+            difficulty = mode;
+            if (difficulty === 'easy') {
+                health = 150;
+                defense = 75;
+                timeLeft = 60;
+                droidSpeedMult = 0.6;
+                hudDiff.innerText = "TRAINING (EASY)";
+                hudDiff.className = "font-bold text-green-400 uppercase";
+            } else {
+                health = 75;
+                defense = 25;
+                timeLeft = 45;
+                droidSpeedMult = 1.5;
+                hudDiff.innerText = "OVERDRIVE (DIFF)";
+                hudDiff.className = "font-bold text-red-500 uppercase";
+            }
+            
+            hudHealth.innerText = health;
+            hudDefense.innerText = defense;
+            hudTimer.innerText = timeLeft;
+            
+            controls.lock();
+        }
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050505);
+            scene.fog = new THREE.Fog(0x050505, 0, 50);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.y = 1.6; // Eye level
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            // Lights
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            directionalLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            directionalLight.position.set(20, 40, 20);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            scene.add(directionalLight);
+
+            // Lighting 200 Grid
+            const lightGridGroup = new THREE.Group();
+            const lightBoxGeo = new THREE.BoxGeometry(0.5, 0.1, 0.5);
+            const lightBoxMat = new THREE.MeshStandardMaterial({ 
+                color: 0x00ffff, 
+                emissive: 0x00ffff, 
+                emissiveIntensity: 2 
+            });
+
+            for (let i = 0; i < 200; i++) {
+                const lBox = new THREE.Mesh(lightBoxGeo, lightBoxMat.clone());
+                lBox.position.set(
+                    (Math.random() - 0.5) * 100,
+                    12,
+                    (Math.random() - 0.5) * 100
+                );
+                lightGridGroup.add(lBox);
+                ceilingLights.push(lBox);
+            }
+            scene.add(lightGridGroup);
+
+            // Ground
+            const floorGeometry = new THREE.PlaneGeometry(200, 200);
+            const floorMaterial = new THREE.MeshStandardMaterial({ 
+                color: 0x050505,
+                roughness: 0.8,
+                metalness: 0.2
+            });
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Grid helper for visual reference
+            gridHelper = new THREE.GridHelper(200, 50, 0x00ffff, 0x002222);
+            scene.add(gridHelper);
+
+            // Walls
+            const wallMaterial = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
+            const wallPositions = [
+                { pos: [0, 5, -50], rot: [0, 0, 0], size: [100, 10, 1] },
+                { pos: [0, 5, 50], rot: [0, 0, 0], size: [100, 10, 1] },
+                { pos: [-50, 5, 0], rot: [0, Math.PI / 2, 0], size: [100, 10, 1] },
+                { pos: [50, 5, 0], rot: [0, Math.PI / 2, 0], size: [100, 10, 1] }
+            ];
+
+            wallPositions.forEach(w => {
+                const geo = new THREE.BoxGeometry(...w.size);
+                const wall = new THREE.Mesh(geo, wallMaterial);
+                wall.position.set(...w.pos);
+                wall.rotation.set(...w.rot);
+                scene.add(wall);
+            });
+
+            // Controls
+            controls = new PointerLockControls(camera, document.body);
+
+            document.getElementById('easy-btn').addEventListener('click', (e) => {
+                e.stopPropagation();
+                setDifficulty('easy');
+            });
+
+            document.getElementById('diff-btn').addEventListener('click', (e) => {
+                e.stopPropagation();
+                setDifficulty('difficult');
+            });
+
+            controls.addEventListener('lock', () => {
+                instructions.style.opacity = '0';
+                setTimeout(() => instructions.style.display = 'none', 500);
+                isGameRunning = true;
+            });
+
+            controls.addEventListener('unlock', () => {
+                if (timeLeft > 0) {
+                    instructions.style.display = 'flex';
+                    setTimeout(() => instructions.style.opacity = '1', 10);
+                }
+            });
+
+            scene.add(controls.getObject());
+
+            // Simple Weapon
+            const weaponGroup = new THREE.Group();
+            const bodyGeo = new THREE.BoxGeometry(0.15, 0.2, 0.6);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.9, roughness: 0.1 });
+            const body = new THREE.Mesh(bodyGeo, bodyMat);
+            weaponGroup.add(body);
+
+            const barrelGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.4);
+            const barrelMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 1, roughness: 0 });
+            const barrel = new THREE.Mesh(barrelGeo, barrelMat);
+            barrel.rotation.x = Math.PI / 2;
+            barrel.position.z = -0.4;
+            weaponGroup.add(barrel);
+
+            weapon = weaponGroup;
+            weapon.position.set(0.3, -0.3, -0.5);
+            camera.add(weapon); // Attach to camera
+
+            // Input handling
+            const onKeyDown = (event) => {
+                switch (event.code) {
+                    case 'KeyW': moveForward = true; break;
+                    case 'KeyA': moveLeft = true; break;
+                    case 'KeyS': moveBackward = true; break;
+                    case 'KeyD': moveRight = true; break;
+                }
+            };
+
+            const onKeyUp = (event) => {
+                switch (event.code) {
+                    case 'KeyW': moveForward = false; break;
+                    case 'KeyA': moveLeft = false; break;
+                    case 'KeyS': moveBackward = false; break;
+                    case 'KeyD': moveRight = false; break;
+                }
+            };
+
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+            window.addEventListener('mousedown', shoot);
+            window.addEventListener('resize', onWindowResize);
+
+            // Initial targets
+            for (let i = 0; i < 15; i++) {
+                spawnTarget();
+            }
+
+            animate();
+            startTimer();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function spawnTarget() {
+            const botGroup = new THREE.Group();
+            
+            const metalMat = new THREE.MeshStandardMaterial({ color: 0x444444, metalness: 0.8, roughness: 0.2 });
+            const glowMat = new THREE.MeshStandardMaterial({ color: 0xff0000, emissive: 0xff0000, emissiveIntensity: 2 });
+
+            // Torso
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.4), metalMat);
+            torso.position.y = 1;
+            botGroup.add(torso);
+
+            // Head
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), metalMat);
+            head.position.y = 1.65;
+            botGroup.add(head);
+
+            // Eye Glow
+            const eye = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.1, 0.1), glowMat);
+            eye.position.set(0, 1.7, 0.2);
+            botGroup.add(eye);
+
+            // Arms
+            const armGeo = new THREE.BoxGeometry(0.15, 0.6, 0.15);
+            const leftArm = new THREE.Mesh(armGeo, metalMat);
+            leftArm.position.set(-0.45, 1.1, 0);
+            botGroup.add(leftArm);
+
+            const rightArm = new THREE.Mesh(armGeo, metalMat);
+            rightArm.position.set(0.45, 1.1, 0);
+            botGroup.add(rightArm);
+
+            // Legs
+            const legGeo = new THREE.BoxGeometry(0.2, 0.7, 0.2);
+            const leftLeg = new THREE.Mesh(legGeo, metalMat);
+            leftLeg.position.set(-0.2, 0.35, 0);
+            botGroup.add(leftLeg);
+
+            const rightLeg = new THREE.Mesh(legGeo, metalMat);
+            rightLeg.position.set(0.2, 0.35, 0);
+            botGroup.add(rightLeg);
+
+            // Random position
+            botGroup.position.x = (Math.random() - 0.5) * 45;
+            botGroup.position.y = 0; // On ground
+            botGroup.position.z = (Math.random() - 0.5) * 45;
+            
+            if (botGroup.position.distanceTo(controls.getObject().position) < 8) {
+                botGroup.position.z -= 15;
+            }
+
+            // Look at center roughly
+            botGroup.lookAt(0, 0, 0);
+
+            botGroup.userData = {
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.02 + Math.random() * 0.03,
+                isBot: true,
+                leftArm, rightArm, leftLeg, rightLeg, eye
+            };
+
+            scene.add(botGroup);
+            targets.push(botGroup);
+        }
+
+        function shoot() {
+            if (!controls.isLocked || !isGameRunning) return;
+
+            recoilAmount = 0.25;
+            targetShake = 0.05; // Kick camera
+
+            const flash = new THREE.PointLight(0xffaa00, 10, 5);
+            const flashOffset = new THREE.Vector3(0.3, -0.2, -1).applyQuaternion(camera.quaternion);
+            flash.position.copy(camera.position).add(flashOffset);
+            scene.add(flash);
+            setTimeout(() => scene.remove(flash), 50);
+
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            
+            // We need to check recursively since targets are now Groups
+            const intersects = raycaster.intersectObjects(targets, true);
+
+            if (intersects.length > 0) {
+                let hitObject = intersects[0].object;
+                // Find the parent group (the Bot)
+                while (hitObject.parent && !hitObject.userData.isBot) {
+                    hitObject = hitObject.parent;
+                }
+                
+                if (hitObject && hitObject.userData && hitObject.userData.isBot) {
+                    createExplosion(intersects[0].point);
+                    triggerHitMarker();
+                    
+                    scene.remove(hitObject);
+                    targets = targets.filter(t => t !== hitObject);
+                    
+                    const points = isGammaBoost ? 200 : 100;
+                    score += points;
+                    hudScore.innerText = score;
+                    hudScore.classList.remove('animate-pop');
+                    void hudScore.offsetWidth; // Trigger reflow
+                    hudScore.classList.add('animate-pop');
+
+                    // Stage Progress
+                    stageKills++;
+                    if (stageKills >= KILLS_PER_STAGE) {
+                        advanceStage();
+                    }
+
+                    // Heal slightly on kill
+                    health = Math.min(100, health + 2);
+                    hudHealth.innerText = Math.ceil(health);
+                    hudHealth.classList.add('animate-pop');
+                    setTimeout(() => hudHealth.classList.remove('animate-pop'), 200);
+
+                    if (!isGammaBoost) {
+                        gamma = Math.min(100, gamma + 10);
+                        document.getElementById('gamma').innerText = gamma;
+                        if (gamma >= 100) activateGammaBoost();
+                    }
+
+                    // Animate target death before removal
+                    const dyingDroid = hitObject;
+                    let deathScale = 1.0;
+                    function animateDeath() {
+                        deathScale -= 0.1;
+                        dyingDroid.scale.set(deathScale, deathScale, deathScale);
+                        dyingDroid.rotation.y += 0.5;
+                        if (deathScale > 0) {
+                            requestAnimationFrame(animateDeath);
+                        } else {
+                            scene.remove(dyingDroid);
+                        }
+                    }
+                    animateDeath();
+                    targets = targets.filter(t => t !== dyingDroid);
+                    
+                    spawnTarget();
+                }
+            }
+        }
+
+        function takeDamage(amount) {
+            const reducedDamage = amount * (1 - (defense / 100));
+            health -= reducedDamage;
+            hudHealth.innerText = Math.max(0, Math.ceil(health));
+            targetShake = 0.15; // Intense camera shake on damage
+            
+            // Visual feedback for taking damage
+            document.body.style.backgroundColor = 'rgba(255,0,0,0.2)';
+            setTimeout(() => {
+                document.body.style.backgroundColor = '#000';
+            }, 50);
+
+            if (health <= 0) {
+                endGame();
+            }
+        }
+
+        function advanceStage() {
+            currentStage++;
+            stageKills = 0;
+            droidSpeedMult += 0.3;
+            timeLeft += 15; // Bonus time
+            
+            document.getElementById('stage').innerText = currentStage;
+            const clearBanner = document.getElementById('stage-clear');
+            clearBanner.style.opacity = '1';
+            setTimeout(() => clearBanner.style.opacity = '0', 2000);
+
+            // Change Environment colors based on stage
+            let stageColor = 0x00ffff; // S1
+            if (currentStage === 2) stageColor = 0xffaa00;
+            if (currentStage >= 3) stageColor = 0xff0044;
+
+            // Smooth color transition for grid and lights
+            gridHelper.material.color.setHex(stageColor);
+            ceilingLights.forEach(l => {
+                l.material.color.setHex(stageColor);
+                l.material.emissive.setHex(stageColor);
+            });
+            
+            // Camera effect
+            targetShake = 0.5;
+        }
+
+        function activateGammaBoost() {
+            isGammaBoost = true;
+            gammaBoostTimer = 10; // 10 seconds of boost
+            targetAmbient = 4.0;
+            targetDirectional = 4.0;
+            scene.background = new THREE.Color(0x220022);
+            scene.fog.color = new THREE.Color(0x220022);
+            
+            ceilingLights.forEach(l => {
+                const prevCol = l.material.color.getHex();
+                l.userData.prevCol = prevCol;
+                l.material.color.setHex(0xffffff);
+                l.material.emissive.setHex(0xffffff);
+                l.material.emissiveIntensity = 10;
+            });
+
+            document.getElementById('lumens').innerText = "200";
+            document.getElementById('lumens').classList.add('text-white', 'scale-125');
+            
+            // UI Visual cue
+            document.getElementById('gamma').classList.add('animate-pulse', 'text-white');
+            document.body.style.filter = 'contrast(1.3) brightness(1.2) saturate(1.5)';
+        }
+
+        function deactivateGammaBoost() {
+            isGammaBoost = false;
+            gamma = 0;
+            document.getElementById('gamma').innerText = "0";
+            document.getElementById('gamma').classList.remove('animate-pulse', 'text-white');
+            
+            let stageColor = 0x00ffff;
+            if (currentStage === 2) stageColor = 0xffaa00;
+            if (currentStage >= 3) stageColor = 0xff0044;
+
+            ceilingLights.forEach(l => {
+                l.material.color.setHex(stageColor);
+                l.material.emissive.setHex(stageColor);
+                l.material.emissiveIntensity = 2;
+            });
+
+            document.getElementById('lumens').innerText = "100";
+            document.getElementById('lumens').classList.remove('text-white', 'scale-125');
+
+            // Restore visuals
+            targetAmbient = 0.6;
+            targetDirectional = 1.2;
+            scene.background = new THREE.Color(0x050505);
+            scene.fog.color = new THREE.Color(0x050505);
+            document.body.style.filter = 'none';
+        }
+
+        function createExplosion(position) {
+            const particleCount = 10;
+            const particles = [];
+            const geo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xff4400 });
+
+            for (let i = 0; i < particleCount; i++) {
+                const p = new THREE.Mesh(geo, mat);
+                p.position.copy(position);
+                p.userData.vel = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.2,
+                    (Math.random() - 0.5) * 0.2,
+                    (Math.random() - 0.5) * 0.2
+                );
+                scene.add(p);
+                particles.push(p);
+            }
+
+            let frames = 0;
+            function updateParticles() {
+                particles.forEach(p => {
+                    p.position.add(p.userData.vel);
+                    p.scale.multiplyScalar(0.95);
+                });
+                frames++;
+                if (frames < 30) {
+                    requestAnimationFrame(updateParticles);
+                } else {
+                    particles.forEach(p => scene.remove(p));
+                }
+            }
+            updateParticles();
+        }
+
+        function triggerHitMarker() {
+            const marker = document.getElementById('hit-marker');
+            marker.classList.add('active');
+            setTimeout(() => {
+                marker.classList.remove('active');
+            }, 100);
+        }
+
+        function startTimer() {
+            const timerInterval = setInterval(() => {
+                if (isGameRunning) {
+                    timeLeft--;
+                    hudTimer.innerText = timeLeft;
+
+                    if (isGammaBoost) {
+                        gammaBoostTimer--;
+                        document.getElementById('gamma').innerText = Math.ceil((gammaBoostTimer / 10) * 100);
+                        if (gammaBoostTimer <= 0) {
+                            deactivateGammaBoost();
+                        }
+                    }
+
+                    if (timeLeft <= 0) {
+                        clearInterval(timerInterval);
+                        endGame();
+                    }
+                }
+            }, 1000);
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            controls.unlock();
+            finalScoreText.innerText = score;
+            document.getElementById('final-stage').innerText = currentStage;
+            gameOverScreen.classList.remove('hidden');
+        }
+
+        restartBtn.addEventListener('click', () => {
+            location.reload();
+        });
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const time = performance.now();
+            const delta = (time - prevTime) / 1000;
+
+            if (controls.isLocked) {
+                // Movement logic
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+
+                if (moveForward || moveBackward) velocity.z -= direction.z * 400.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 400.0 * delta;
+
+                controls.moveRight(-velocity.x * delta);
+                controls.moveForward(-velocity.z * delta);
+
+                // Pro Lighting Lerping
+                ambientLight.intensity = THREE.MathUtils.lerp(ambientLight.intensity, targetAmbient, 0.05);
+                directionalLight.intensity = THREE.MathUtils.lerp(directionalLight.intensity, targetDirectional, 0.05);
+
+                // Camera Shake Logic
+                if (targetShake > 0) {
+                    cameraShake.set(
+                        (Math.random() - 0.5) * targetShake,
+                        (Math.random() - 0.5) * targetShake,
+                        (Math.random() - 0.5) * targetShake
+                    );
+                    targetShake *= 0.9;
+                } else {
+                    cameraShake.set(0, 0, 0);
+                }
+                camera.position.add(cameraShake);
+            }
+
+            // Animate targets (Training Droids)
+            targets.forEach(target => {
+                const speedMult = (isGammaBoost ? 3 : 1) * droidSpeedMult;
+                target.userData.phase += target.userData.speed * speedMult;
+                
+                // Move towards player
+                const playerPos = controls.getObject().position;
+                const moveDir = new THREE.Vector3().subVectors(playerPos, target.position).normalize();
+                
+                // Only move on X and Z
+                target.position.x += moveDir.x * 0.02 * speedMult;
+                target.position.z += moveDir.z * 0.02 * speedMult;
+                target.lookAt(playerPos.x, target.position.y, playerPos.z);
+
+                // Check distance for damage
+                const dist = target.position.distanceTo(playerPos);
+                if (dist < 2.5 && isGameRunning) {
+                    takeDamage(0.5); // Constant damage while touching
+                    target.userData.eye.material.emissiveIntensity = 20;
+                    target.userData.eye.material.color.setHex(0xffffff);
+                } else {
+                    target.userData.eye.material.color.setHex(0xff0000);
+                }
+
+                // Bobbing movement
+                target.position.y = Math.sin(target.userData.phase * 2) * 0.2;
+                
+                // Limb animation
+                const limbSwing = Math.sin(target.userData.phase * 5) * 0.3;
+                target.userData.leftArm.rotation.x = limbSwing;
+                target.userData.rightArm.rotation.x = -limbSwing;
+                target.userData.leftLeg.rotation.x = -limbSwing;
+                target.userData.rightLeg.rotation.x = limbSwing;
+
+                // Eye pulse
+                if (isGammaBoost) {
+                    target.userData.eye.material.emissiveIntensity = 5 + Math.sin(time * 0.02) * 3;
+                    if (dist >= 2.5) target.rotation.y += 0.05;
+                } else {
+                    if (dist >= 2.5) target.userData.eye.material.emissiveIntensity = 2;
+                }
+            });
+
+            // Weapon Animation (PRO Recoil & Sway)
+            if (weapon) {
+                recoilAmount = THREE.MathUtils.lerp(recoilAmount, 0, 0.1);
+                
+                // Figure-8 Sway pattern
+                const swayAmplitude = 0.01;
+                const swayX = Math.sin(time * 0.001) * swayAmplitude;
+                const swayY = Math.sin(time * 0.002) * swayAmplitude;
+                
+                // Movement bobbing
+                let bobX = 0, bobY = 0;
+                if (moveForward || moveBackward || moveLeft || moveRight) {
+                    bobX = Math.sin(time * 0.01) * 0.02;
+                    bobY = Math.abs(Math.cos(time * 0.01)) * 0.02;
+                }
+
+                weaponTargetPos.set(0.3 + swayX + bobX, -0.3 + swayY - bobY, -0.5 + recoilAmount);
+                weaponCurrentPos.lerp(weaponTargetPos, 0.1);
+                
+                weapon.position.copy(weaponCurrentPos);
+                weapon.rotation.x = -recoilAmount * 0.8;
+                weapon.rotation.y = bobX * 0.5;
+            }
+
+            renderer.render(scene, camera);
+            
+            // Clean up camera shake for next frame
+            if (controls.isLocked) camera.position.sub(cameraShake);
+            
+            prevTime = time;
+        }
+
+        init();
+    </script>
+</body>
+</html>
